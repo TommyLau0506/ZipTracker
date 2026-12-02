@@ -3,6 +3,7 @@ import {
   getFirestore,
   doc,
   setDoc,
+  getDoc,
   getDocs,
   collection
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
@@ -21,63 +22,168 @@ const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 
 const PLAYERS = ["Lau", "Drew", "榮哥"];
+const INPUT_IDS = {
+  Lau: "lau",
+  Drew: "drew",
+  "榮哥": "wing"
+};
 
 let lossChart;
 let avgChart;
 
-function timeToSeconds(str) {
-  const parts = str.split(":");
+function timeToSeconds(raw) {
+  const str = String(raw ?? "").trim();
+  if (!str) return null;
 
-  if (parts.length !== 2) return null;
+  if (str.includes(":")) {
+    const parts = str.split(":");
+    if (parts.length !== 2) return null;
+    if (!/^\d+$/.test(parts[0].trim()) || !/^\d+$/.test(parts[1].trim())) return null;
 
-  const min = parseInt(parts[0]);
-  const sec = parseInt(parts[1]);
+    const min = Number(parts[0].trim());
+    const sec = Number(parts[1].trim());
 
-  if (isNaN(min) || isNaN(sec)) return null;
+    if (Number.isNaN(min) || Number.isNaN(sec) || min < 0 || sec < 0 || sec >= 60) {
+      return null;
+    }
+    return min * 60 + sec;
+  }
 
-  return min * 60 + sec;
+  // Plain number like "40" or "8" -> treat as seconds
+  if (!/^\d+$/.test(str)) return null;
+  const sec = Number(str);
+  if (Number.isNaN(sec) || sec < 0) return null;
+
+  return sec;
 }
 
 function secondsToTime(sec) {
+  if (typeof sec !== "number" || Number.isNaN(sec)) return "--:--";
   const m = Math.floor(sec / 60);
   const s = sec % 60;
-
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+function readScoresFromInputs() {
+  const scores = {};
+  let allValid = true;
+
+  PLAYERS.forEach((player) => {
+    const rawVal = document.getElementById(INPUT_IDS[player]).value;
+    const parsed = timeToSeconds(rawVal);
+    if (parsed === null) {
+      allValid = false;
+    }
+    scores[player] = parsed;
+  });
+
+  return { scores, allValid };
+}
+
+function getSlowestPlayers(scores) {
+  const validEntries = PLAYERS.filter((p) => typeof scores[p] === "number" && !Number.isNaN(scores[p]));
+  if (validEntries.length === 0) return [];
+
+  const maxTime = Math.max(...validEntries.map((p) => scores[p]));
+  return validEntries.filter((p) => scores[p] === maxTime);
+}
+
+function syncTieBreakerUI(preferredLoser = "") {
+  const { scores, allValid } = readScoresFromInputs();
+  const box = document.getElementById("tieBreakerBox");
+  const select = document.getElementById("tieLoserSelect");
+
+  if (!allValid) {
+    box.style.display = "none";
+    select.innerHTML = "";
+    return;
+  }
+
+  const tiedPlayers = getSlowestPlayers(scores);
+
+  if (tiedPlayers.length > 1) {
+    const previousSelection = preferredLoser || select.value;
+    select.innerHTML = `<option value="">-- 請選擇當日包艇者 --</option>`;
+
+    tiedPlayers.forEach((player) => {
+      const opt = document.createElement("option");
+      opt.value = player;
+      opt.textContent = `${player}（${secondsToTime(scores[player])}）`;
+      if (player === previousSelection) {
+        opt.selected = true;
+      }
+      select.appendChild(opt);
+    });
+
+    box.style.display = "block";
+  } else {
+    box.style.display = "none";
+    select.innerHTML = "";
+  }
 }
 
 document.getElementById("saveBtn").addEventListener("click", saveResult);
 
-async function saveResult() {
+PLAYERS.forEach((player) => {
+  document.getElementById(INPUT_IDS[player]).addEventListener("input", () => syncTieBreakerUI());
+});
 
+document.getElementById("date").addEventListener("change", prefillExistingDate);
+
+async function prefillExistingDate() {
   const date = document.getElementById("date").value;
+  if (!date) return;
 
-  const lau = document.getElementById("lau").value;
-  const drew = document.getElementById("drew").value;
-  const wing = document.getElementById("wing").value;
+  const snap = await getDoc(doc(db, "results", date));
+  if (!snap.exists()) {
+    syncTieBreakerUI();
+    return;
+  }
 
-  if (!date || !lau || !drew || !wing) {
+  const existing = snap.data();
+  PLAYERS.forEach((player) => {
+    const el = document.getElementById(INPUT_IDS[player]);
+    if (typeof existing[player] === "number") {
+      el.value = secondsToTime(existing[player]);
+    }
+  });
+
+  syncTieBreakerUI(existing.loser || "");
+}
+
+async function saveResult() {
+  const date = document.getElementById("date").value;
+  const rawInputs = PLAYERS.map((p) => document.getElementById(INPUT_IDS[p]).value.trim());
+
+  if (!date || rawInputs.some((v) => !v)) {
     alert("請填寫所有資料");
     return;
   }
 
-  const data = {
-    Lau: timeToSeconds(lau),
-    Drew: timeToSeconds(drew),
-    "榮哥": timeToSeconds(wing)
-  };
+  const { scores, allValid } = readScoresFromInputs();
 
-  if (
-    data.Lau === null ||
-    data.Drew === null ||
-    data["榮哥"] === null
-  ) {
-    alert("請使用 mm:ss 格式，例如 00:45");
+  if (!allValid) {
+    alert("請輸入有效時間，例如 40、8 或 00:45");
     return;
+  }
+
+  const slowestPlayers = getSlowestPlayers(scores);
+  let loser = slowestPlayers[0];
+
+  if (slowestPlayers.length > 1) {
+    syncTieBreakerUI();
+    const chosen = document.getElementById("tieLoserSelect").value;
+    if (!chosen || !slowestPlayers.includes(chosen)) {
+      alert("出現同分最慢時間，請先揀選當日邊個包艇");
+      return;
+    }
+    loser = chosen;
   }
 
   await setDoc(doc(db, "results", date), {
     date,
-    ...data
+    ...scores,
+    loser
   });
 
   alert("已儲存／更新");
@@ -85,8 +191,15 @@ async function saveResult() {
   loadData();
 }
 
-async function loadData() {
+function resolveRecordLoser(record) {
+  if (record.loser && PLAYERS.includes(record.loser)) {
+    return record.loser;
+  }
+  const slowest = getSlowestPlayers(record);
+  return slowest[0] || PLAYERS[0];
+}
 
+async function loadData() {
   const snap = await getDocs(collection(db, "results"));
 
   const records = [];
@@ -95,14 +208,13 @@ async function loadData() {
     records.push(docItem.data());
   });
 
-  records.sort((a, b) => a.date < b.date ? 1 : -1);
+  records.sort((a, b) => (a.date < b.date ? 1 : -1));
 
   calculateStats(records);
   renderHistory(records);
 }
 
 function calculateStats(records) {
-
   const losses = {
     Lau: 0,
     Drew: 0,
@@ -115,43 +227,33 @@ function calculateStats(records) {
     "榮哥": 0
   };
 
-  records.forEach(r => {
+  records.forEach((r) => {
+    const dayLoser = resolveRecordLoser(r);
+    losses[dayLoser] = (losses[dayLoser] || 0) + 1;
 
-    const arr = [
-      ["Lau", r.Lau],
-      ["Drew", r.Drew],
-      ["榮哥", r["榮哥"]]
-    ];
-
-    arr.sort((a,b)=>b[1]-a[1]);
-
-    losses[arr[0][0]]++;
-
-    PLAYERS.forEach(p=>{
-      totals[p]+=r[p];
+    PLAYERS.forEach((p) => {
+      totals[p] += r[p] || 0;
     });
   });
 
   const averages = {};
 
-  PLAYERS.forEach(p=>{
-    averages[p]=records.length
-      ? totals[p]/records.length
-      :0;
+  PLAYERS.forEach((p) => {
+    averages[p] = records.length ? totals[p] / records.length : 0;
   });
 
   let loser = PLAYERS[0];
 
-  PLAYERS.forEach(p=>{
-    if(losses[p] > losses[loser]){
+  PLAYERS.forEach((p) => {
+    if (losses[p] > losses[loser]) {
       loser = p;
     }
   });
 
   let fastest = PLAYERS[0];
 
-  PLAYERS.forEach(p=>{
-    if(averages[p] < averages[fastest]){
+  PLAYERS.forEach((p) => {
+    if (averages[p] < averages[fastest]) {
       fastest = p;
     }
   });
@@ -166,21 +268,20 @@ function calculateStats(records) {
   drawAvgChart(averages);
 }
 
-function drawLossChart(losses){
+function drawLossChart(losses) {
+  const ctx = document.getElementById("lossChart");
 
-  const ctx=document.getElementById("lossChart");
-
-  if(lossChart){
+  if (lossChart) {
     lossChart.destroy();
   }
 
-  lossChart=new Chart(ctx,{
-    type:"bar",
-    data:{
-      labels:PLAYERS,
-      datasets:[{
-        label:"包艇次數",
-        data:[
+  lossChart = new Chart(ctx, {
+    type: "bar",
+    data: {
+      labels: PLAYERS,
+      datasets: [{
+        label: "包艇次數",
+        data: [
           losses.Lau,
           losses.Drew,
           losses["榮哥"]
@@ -190,21 +291,20 @@ function drawLossChart(losses){
   });
 }
 
-function drawAvgChart(avg){
+function drawAvgChart(avg) {
+  const ctx = document.getElementById("avgChart");
 
-  const ctx=document.getElementById("avgChart");
-
-  if(avgChart){
+  if (avgChart) {
     avgChart.destroy();
   }
 
-  avgChart=new Chart(ctx,{
-    type:"bar",
-    data:{
-      labels:PLAYERS,
-      datasets:[{
-        label:"平均秒數",
-        data:[
+  avgChart = new Chart(ctx, {
+    type: "bar",
+    data: {
+      labels: PLAYERS,
+      datasets: [{
+        label: "平均秒數",
+        data: [
           avg.Lau,
           avg.Drew,
           avg["榮哥"]
@@ -214,36 +314,38 @@ function drawAvgChart(avg){
   });
 }
 
-function renderHistory(records){
-
-  let html=`
+function renderHistory(records) {
+  let html = `
   <table>
   <tr>
     <th>日期</th>
     <th>Lau</th>
     <th>Drew</th>
     <th>榮哥</th>
+    <th>包艇</th>
   </tr>
   `;
 
-  records.forEach(r=>{
-
-    html+=`
+  records.forEach((r) => {
+    const dayLoser = resolveRecordLoser(r);
+    html += `
     <tr>
       <td>${r.date}</td>
       <td>${secondsToTime(r.Lau)}</td>
       <td>${secondsToTime(r.Drew)}</td>
       <td>${secondsToTime(r["榮哥"])}</td>
+      <td>${dayLoser}</td>
     </tr>
     `;
   });
 
-  html+="</table>";
+  html += "</table>";
 
-  document.getElementById("history").innerHTML=html;
+  document.getElementById("history").innerHTML = html;
 }
 
 document.getElementById("date").value =
-new Date().toISOString().split("T")[0];
+  new Date().toISOString().split("T")[0];
 
+prefillExistingDate();
 loadData();
