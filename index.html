@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>今日邊個包艇？</title>
+
+  <link rel="stylesheet" href="style.css">
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+
+<div class="container">
+
+  <h1>👑 今日邊個包艇？</h1>
+
+  <div class="card">
+    <h2>新增／更新成績</h2>
+
+    <label>日期</label>
+    <input type="date" id="date">
+
+    <label>Lau (mm:ss)</label>
+    <input type="text" id="lau" placeholder="00:45">
+
+    <label>Drew (mm:ss)</label>
+    <input type="text" id="drew" placeholder="00:45">
+
+    <label>榮哥 (mm:ss)</label>
+    <input type="text" id="wing" placeholder="00:45">
+
+    <button id="saveBtn">儲存／更新</button>
+  </div>
+
+  <div class="card">
+    <h2>👑 包艇王</h2>
+    <div id="baotingKing">計算中...</div>
+  </div>
+
+  <div class="card">
+    <h2>⚡ ZIP神</h2>
+    <div id="zipGod">計算中...</div>
+  </div>
+
+  <div class="card">
+    <h2>📊 包艇次數</h2>
+    <canvas id="lossChart"></canvas>
+  </div>
+
+  <div class="card">
+    <h2>📈 平均完成時間</h2>
+    <canvas id="avgChart"></canvas>
+  </div>
+
+  <div class="card">
+    <h2>📝 紀錄</h2>
+    <div id="history"></div>
+  </div>
+
+</div>
+
+<script type="module" src="app.js"></script>
+
+</body>
+</html>
