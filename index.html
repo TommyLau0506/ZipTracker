@@ -18,17 +18,22 @@
   <div class="card">
     <h2>新增／更新成績</h2>
 
-    <label>日期</label>
+    <label for="date">日期</label>
     <input type="date" id="date">
 
-    <label>Lau (mm:ss)</label>
-    <input type="text" id="lau" placeholder="00:45">
+    <label for="lau">Lau（秒數 或 mm:ss）</label>
+    <input type="text" id="lau" placeholder="例如 40 或 00:40">
 
-    <label>Drew (mm:ss)</label>
-    <input type="text" id="drew" placeholder="00:45">
+    <label for="drew">Drew（秒數 或 mm:ss）</label>
+    <input type="text" id="drew" placeholder="例如 40 或 00:40">
 
-    <label>榮哥 (mm:ss)</label>
-    <input type="text" id="wing" placeholder="00:45">
+    <label for="wing">榮哥（秒數 或 mm:ss）</label>
+    <input type="text" id="wing" placeholder="例如 40 或 00:40">
+
+    <div id="tieBreakerBox" style="display: none; margin-top: 12px;">
+      <label for="tieLoserSelect">⚠️ 最慢時間平手，揀邊個係當日包艇（LinkedIn 排最尾）？</label>
+      <select id="tieLoserSelect"></select>
+    </div>
 
     <button id="saveBtn">儲存／更新</button>
   </div>
