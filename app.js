@@ -1,9 +1,3 @@
-window.addEventListener("error", (e) => {
-  alert("JS Error: " + e.message);
-});
-window.addEventListener("unhandledrejection", (e) => {
-  alert("Promise Error: " + (e.reason?.message || e.reason));
-});
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
 import {
   getFirestore,
@@ -33,6 +27,7 @@ const INPUT_IDS = {
   Drew: "drew",
   "榮哥": "wing"
 };
+const NO_LOSER_VALUE = "__NONE__";
 
 let lossChart;
 let avgChart;
@@ -94,7 +89,7 @@ function getSlowestPlayers(scores) {
   return validEntries.filter((p) => scores[p] === maxTime);
 }
 
-function syncTieBreakerUI(preferredLoser = "") {
+function syncTieBreakerUI(preferredLoser = undefined) {
   const { scores, allValid } = readScoresFromInputs();
   const box = document.getElementById("tieBreakerBox");
   const select = document.getElementById("tieLoserSelect");
@@ -108,8 +103,15 @@ function syncTieBreakerUI(preferredLoser = "") {
   const tiedPlayers = getSlowestPlayers(scores);
 
   if (tiedPlayers.length > 1) {
-    const previousSelection = preferredLoser || select.value;
-    select.innerHTML = `<option value="">-- 請選擇當日包艇者 --</option>`;
+    let previousSelection = select.value;
+    if (preferredLoser !== undefined) {
+      previousSelection = preferredLoser === null ? NO_LOSER_VALUE : preferredLoser;
+    }
+
+    select.innerHTML = `
+      <option value="">-- 請選擇當日包艇者 或 無人包艇 --</option>
+      <option value="${NO_LOSER_VALUE}">今日無人包艇（No loser）</option>
+    `;
 
     tiedPlayers.forEach((player) => {
       const opt = document.createElement("option");
@@ -120,6 +122,10 @@ function syncTieBreakerUI(preferredLoser = "") {
       }
       select.appendChild(opt);
     });
+
+    if (previousSelection === NO_LOSER_VALUE) {
+      select.value = NO_LOSER_VALUE;
+    }
 
     box.style.display = "block";
   } else {
@@ -154,7 +160,8 @@ async function prefillExistingDate() {
     }
   });
 
-  syncTieBreakerUI(existing.loser || "");
+  const preferred = "loser" in existing ? existing.loser : undefined;
+  syncTieBreakerUI(preferred);
 }
 
 async function saveResult() {
@@ -179,11 +186,11 @@ async function saveResult() {
   if (slowestPlayers.length > 1) {
     syncTieBreakerUI();
     const chosen = document.getElementById("tieLoserSelect").value;
-    if (!chosen || !slowestPlayers.includes(chosen)) {
-      alert("出現同分最慢時間，請先揀選當日邊個包艇");
+    if (!chosen) {
+      alert("出現同分最慢時間，請揀選當日邊個包艇，或揀「今日無人包艇」");
       return;
     }
-    loser = chosen;
+    loser = chosen === NO_LOSER_VALUE ? null : chosen;
   }
 
   await setDoc(doc(db, "results", date), {
@@ -198,11 +205,14 @@ async function saveResult() {
 }
 
 function resolveRecordLoser(record) {
+  if (record.loser === null) {
+    return null;
+  }
   if (record.loser && PLAYERS.includes(record.loser)) {
     return record.loser;
   }
   const slowest = getSlowestPlayers(record);
-  return slowest[0] || PLAYERS[0];
+  return slowest[0] || null;
 }
 
 async function loadData() {
@@ -235,7 +245,9 @@ function calculateStats(records) {
 
   records.forEach((r) => {
     const dayLoser = resolveRecordLoser(r);
-    losses[dayLoser] = (losses[dayLoser] || 0) + 1;
+    if (dayLoser && PLAYERS.includes(dayLoser)) {
+      losses[dayLoser] += 1;
+    }
 
     PLAYERS.forEach((p) => {
       totals[p] += r[p] || 0;
@@ -293,6 +305,16 @@ function drawLossChart(losses) {
           losses["榮哥"]
         ]
       }]
+    },
+    options: {
+      scales: {
+        y: {
+          beginAtZero: true,
+          ticks: {
+            stepSize: 1
+          }
+        }
+      }
     }
   });
 }
@@ -334,13 +356,14 @@ function renderHistory(records) {
 
   records.forEach((r) => {
     const dayLoser = resolveRecordLoser(r);
+    const loserText = dayLoser ?? "無人包艇";
     html += `
     <tr>
       <td>${r.date}</td>
       <td>${secondsToTime(r.Lau)}</td>
       <td>${secondsToTime(r.Drew)}</td>
       <td>${secondsToTime(r["榮哥"])}</td>
-      <td>${dayLoser}</td>
+      <td>${loserText}</td>
     </tr>
     `;
   });
